@@ -58,13 +58,27 @@ export function PostcodeSearch({
     startSearch(formattedPostcode)
     onSearchStart?.()
 
+    const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
+
     try {
-      // Create SSE connection for streaming results
+      // Try SSE connection for streaming results
       const eventSource = new EventSource(
-        `${process.env.NEXT_PUBLIC_API_URL}/api/search/stream?postcode=${encodeURIComponent(formattedPostcode)}`
+        `${apiUrl}/api/search/stream?postcode=${encodeURIComponent(formattedPostcode)}`
       )
 
+      // Set a timeout in case SSE doesn't connect
+      const timeout = setTimeout(() => {
+        eventSource.close()
+        // Fallback to direct API call
+        fallbackSearch(formattedPostcode, apiUrl)
+      }, 5000)
+
+      eventSource.onopen = () => {
+        clearTimeout(timeout)
+      }
+
       eventSource.onmessage = (event) => {
+        clearTimeout(timeout)
         const data = JSON.parse(event.data)
         
         if (data.type === 'progress') {
@@ -73,7 +87,7 @@ export function PostcodeSearch({
           setSearchResult(data.payload)
           eventSource.close()
           setLocalLoading(false)
-          router.push('/dashboard')
+          router.push('/results')
         } else if (data.type === 'error') {
           setError(data.payload.message)
           eventSource.close()
@@ -82,12 +96,37 @@ export function PostcodeSearch({
       }
 
       eventSource.onerror = () => {
-        setError('Failed to connect to search service')
+        clearTimeout(timeout)
         eventSource.close()
-        setLocalLoading(false)
+        // Fallback to direct API call
+        fallbackSearch(formattedPostcode, apiUrl)
       }
     } catch (error) {
-      setError('An unexpected error occurred')
+      // Fallback to direct API call
+      fallbackSearch(formattedPostcode, apiUrl)
+    }
+  }
+
+  const fallbackSearch = async (postcode: string, apiUrl: string) => {
+    try {
+      const response = await fetch(`${apiUrl}/api/search`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ postcode }),
+      })
+
+      if (!response.ok) {
+        throw new Error('Search failed')
+      }
+
+      const result = await response.json()
+      setSearchResult(result.categories)
+      setLocalLoading(false)
+      router.push('/results')
+    } catch (error) {
+      setError('Failed to search for deals. Please try again.')
       setLocalLoading(false)
     }
   }

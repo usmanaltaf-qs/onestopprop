@@ -19,6 +19,9 @@ COPY . .
 # Disable telemetry
 ENV NEXT_TELEMETRY_DISABLED 1
 
+# Set the API URL at build time (can be overridden with rewrites)
+ENV NEXT_PUBLIC_API_URL http://localhost:8000
+
 # Build the application
 RUN npm run build
 

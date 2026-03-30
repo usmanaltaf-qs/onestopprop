@@ -78,7 +78,7 @@ class ApiClient {
 
   // Provider endpoints
   async getProviders(category: ServiceCategory, postcode: string): Promise<ApiResponse<ProviderResult[]>> {
-    return this.fetch(`/api/providers/${category}?postcode=${encodeURIComponent(postcode)}`)
+    return this.fetch(`/api/search/providers/${category}?postcode=${encodeURIComponent(postcode)}`)
   }
 
   async selectProvider(

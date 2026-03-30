@@ -132,12 +132,12 @@ export const SERVICE_CATEGORIES: ServiceCategoryInfo[] = [
   },
 ]
 
-export function getCategoryInfo(category: ServiceCategory): ServiceCategoryInfo | undefined {
+export function getCategoryInfo(category: ServiceCategory | string): ServiceCategoryInfo | undefined {
   return SERVICE_CATEGORIES.find((c) => c.id === category)
 }
 
-export function getCategoryName(category: ServiceCategory): string {
-  return getCategoryInfo(category)?.name || category
+export function getCategoryName(category: ServiceCategory | string): string {
+  return getCategoryInfo(category)?.name || String(category).replace(/-|_/g, ' ')
 }
 
 // Debounce utility

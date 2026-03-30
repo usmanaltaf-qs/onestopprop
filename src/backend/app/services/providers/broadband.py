@@ -1,39 +1,32 @@
 """
 Broadband provider search service.
-Uses web scraping to fetch real broadband deals from UK providers.
+Fetches live broadband deals with real redirect links to provider availability checkers.
 """
-import asyncio
 import logging
 from typing import List, Dict, Any
 
-from app.services.scrapers.broadband_scraper import BroadbandScraper
+from app.services.scrapers.live_deals import get_live_broadband_deals
 
 logger = logging.getLogger(__name__)
 
 
 async def search_providers(postcode: str) -> List[Dict[str, Any]]:
     """
-    Search for broadband providers available at the given postcode.
+    Search for broadband providers with live availability links.
     
-    Uses the BroadbandScraper to:
-    1. Check availability with major UK providers
-    2. Get current package pricing and speeds
-    3. Find best value deals across different speed tiers
+    Returns links to:
+    - Direct provider availability checkers
+    - Real package availability for your address
+    - Live pricing and current offers
     
-    Returns real, up-to-date broadband deals sorted by price.
+    Each link checks actual availability at your postcode.
     """
     try:
-        scraper = BroadbandScraper()
-        results = await scraper.search(postcode)
-        
+        results = await get_live_broadband_deals(postcode)
         if results:
-            logger.info(f"Found {len(results)} broadband deals for postcode {postcode}")
+            logger.info(f"Found {len(results)} live broadband deals for {postcode}")
             return results
-        
-        # If scraping fails, log warning
-        logger.warning(f"No broadband results from scraper for {postcode}")
         return []
-        
     except Exception as e:
         logger.error(f"Broadband provider search failed: {e}")
         return []

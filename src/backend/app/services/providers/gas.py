@@ -1,40 +1,32 @@
 """
 Gas provider search service.
-Uses web scraping to fetch real gas deals from UK energy providers.
+Fetches live gas deals with real redirect links to provider quotes.
 """
-import asyncio
 import logging
 from typing import List, Dict, Any
 
-from app.services.scrapers.energy_scraper import EnergyScraper
+from app.services.scrapers.live_deals import get_live_energy_deals
 
 logger = logging.getLogger(__name__)
 
 
 async def search_providers(postcode: str) -> List[Dict[str, Any]]:
     """
-    Search for gas providers available at the given postcode.
+    Search for gas providers with live pricing links.
     
-    Uses the EnergyScraper to:
-    1. Query Octopus Energy's public API for real tariff data
-    2. Calculate pricing based on Ofgem price cap data
-    3. Aggregate results from multiple provider sources
+    Returns links to:
+    - Live Octopus Energy API tariffs
+    - Direct provider quote pages
+    - Comparison site results for your postcode
     
-    Returns real, up-to-date gas deals sorted by price.
+    Each link opens the provider's real quote page with your postcode.
     """
     try:
-        scraper = EnergyScraper(energy_type="gas")
-        results = await scraper.search(postcode)
-        
+        results = await get_live_energy_deals(postcode, energy_type="gas")
         if results:
-            logger.info(f"Found {len(results)} gas deals for postcode {postcode}")
+            logger.info(f"Found {len(results)} live gas deals for {postcode}")
             return results
-        
-        # If scraping fails, log warning
-        logger.warning(f"No gas results from scraper for {postcode}")
         return []
-        
     except Exception as e:
         logger.error(f"Gas provider search failed: {e}")
         return []
-

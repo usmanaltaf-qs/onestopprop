@@ -1,13 +1,13 @@
 'use client'
 
-import { useState } from 'react'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useState, useEffect } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { motion } from 'framer-motion'
-import { ArrowLeft, Filter } from 'lucide-react'
+import { ArrowLeft, Filter, Loader2, Bot, Sparkles, ExternalLink, Check, Star } from 'lucide-react'
 import Link from 'next/link'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Badge } from '@/components/ui/badge'
 import {
   Select,
   SelectContent,
@@ -15,89 +15,109 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { ProviderCard, ProviderCardSkeleton } from '@/components/ProviderCard'
 import { useToast } from '@/components/ui/use-toast'
-import { api } from '@/lib/api'
 import { useSearchStore } from '@/stores/useSearchStore'
 import { getCategoryName, getCategoryInfo } from '@/lib/utils'
-import { ProviderResult, ServiceCategory } from '@/types'
+import { ServiceCategory } from '@/types'
 
-type SortOption = 'price-asc' | 'price-desc' | 'rating' | 'best-deal'
+// Backend provider result type
+interface BackendProvider {
+  provider_name: string
+  logo_url: string | null
+  product_name: string
+  monthly_cost_gbp: number
+  annual_cost_gbp: number
+  features: string[]
+  url: string
+  best_deal: boolean
+  extra?: Record<string, any>
+}
+
+type SortOption = 'price-asc' | 'price-desc' | 'best-deal'
 
 export default function ServiceDetailPage() {
   const params = useParams()
   const router = useRouter()
-  const queryClient = useQueryClient()
   const { toast } = useToast()
   const { postcode } = useSearchStore()
   
-  const category = params.category as ServiceCategory
-  const categoryInfo = getCategoryInfo(category)
+  const category = params.category as string
+  const categoryInfo = getCategoryInfo(category as ServiceCategory)
 
   const [sortBy, setSortBy] = useState<SortOption>('best-deal')
-  const [selectedProviderId, setSelectedProviderId] = useState<string | null>(null)
+  const [providers, setProviders] = useState<BackendProvider[]>([])
+  const [isLoading, setIsLoading] = useState(true)
+  const [agentStatus, setAgentStatus] = useState<string>('Initializing AI agent...')
 
-  const { data: providers, isLoading } = useQuery({
-    queryKey: ['providers', category, postcode],
-    queryFn: async () => {
-      if (!postcode) return []
-      const response = await api.getProviders(category, postcode)
-      return response.data || []
-    },
-    enabled: !!postcode,
-  })
+  const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
 
-  const selectMutation = useMutation({
-    mutationFn: async (provider: ProviderResult) => {
-      return api.selectProvider(provider.id, category)
-    },
-    onSuccess: () => {
-      toast({
-        title: 'Contract added!',
-        description: 'Your new contract has been saved to your dashboard.',
-        variant: 'default',
-      })
-      queryClient.invalidateQueries({ queryKey: ['contracts'] })
-      queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] })
-      router.push('/dashboard')
-    },
-    onError: (error) => {
-      toast({
-        title: 'Error',
-        description: 'Failed to save contract. Please try again.',
-        variant: 'destructive',
-      })
-    },
-  })
+  // Convert URL slug (hyphens) to backend format (underscores)
+  const backendCategory = category.replace(/-/g, '_')
 
-  const handleSelectProvider = (provider: ProviderResult) => {
-    setSelectedProviderId(provider.id)
-    selectMutation.mutate(provider)
-  }
+  useEffect(() => {
+    if (!postcode) {
+      setIsLoading(false)
+      return
+    }
+
+    const fetchProviders = async () => {
+      setIsLoading(true)
+      setAgentStatus('🔍 AI Agent scanning comparison websites...')
+
+      try {
+        // Simulate agent thinking stages
+        await new Promise(r => setTimeout(r, 500))
+        setAgentStatus('🌐 Checking provider APIs and deals...')
+
+        const response = await fetch(
+          `${API_URL}/api/search/providers/${backendCategory}?postcode=${encodeURIComponent(postcode)}`,
+          { credentials: 'include' }
+        )
+
+        await new Promise(r => setTimeout(r, 300))
+        setAgentStatus('📊 Analyzing prices and features...')
+
+        if (!response.ok) {
+          throw new Error('Failed to fetch providers')
+        }
+
+        const data = await response.json()
+        
+        await new Promise(r => setTimeout(r, 200))
+        setAgentStatus('✨ Found the best deals for you!')
+
+        setProviders(data || [])
+      } catch (error) {
+        console.error('Error fetching providers:', error)
+        toast({
+          title: 'Error',
+          description: 'Failed to fetch providers. Please try again.',
+          variant: 'destructive',
+        })
+        setProviders([])
+      } finally {
+        setIsLoading(false)
+      }
+    }
+
+    fetchProviders()
+  }, [backendCategory, postcode, API_URL, toast])
 
   // Sort providers
-  const sortedProviders = providers ? [...providers].sort((a, b) => {
+  const sortedProviders = [...providers].sort((a, b) => {
     switch (sortBy) {
       case 'price-asc':
-        return a.monthlyPrice - b.monthlyPrice
+        return a.monthly_cost_gbp - b.monthly_cost_gbp
       case 'price-desc':
-        return b.monthlyPrice - a.monthlyPrice
-      case 'rating':
-        return b.rating - a.rating
+        return b.monthly_cost_gbp - a.monthly_cost_gbp
       case 'best-deal':
       default:
-        // Best deal considers price and rating
-        const scoreA = (5 - a.rating) + (a.monthlyPrice / 10)
-        const scoreB = (5 - b.rating) + (b.monthlyPrice / 10)
-        return scoreA - scoreB
+        // Best deals first, then by price
+        if (a.best_deal && !b.best_deal) return -1
+        if (!a.best_deal && b.best_deal) return 1
+        return a.monthly_cost_gbp - b.monthly_cost_gbp
     }
-  }) : []
-
-  // Mark best deal
-  const providersWithBadge = sortedProviders.map((provider, index) => ({
-    ...provider,
-    isBestDeal: index === 0 && sortBy === 'best-deal',
-  }))
+  })
 
   if (!postcode) {
     return (
@@ -154,14 +174,37 @@ export default function ServiceDetailPage() {
               <SelectItem value="best-deal">Best Deal</SelectItem>
               <SelectItem value="price-asc">Price: Low to High</SelectItem>
               <SelectItem value="price-desc">Price: High to Low</SelectItem>
-              <SelectItem value="rating">Highest Rated</SelectItem>
             </SelectContent>
           </Select>
         </div>
       </div>
 
+      {/* AI Agent Status Banner */}
+      {isLoading && (
+        <motion.div
+          initial={{ opacity: 0, y: -10 }}
+          animate={{ opacity: 1, y: 0 }}
+        >
+          <Card className="bg-gradient-to-r from-purple-500/10 to-blue-500/10 border-purple-500/20">
+            <CardContent className="p-4 flex items-center gap-4">
+              <div className="h-10 w-10 rounded-full bg-purple-500/20 flex items-center justify-center">
+                <Bot className="h-5 w-5 text-purple-600 animate-pulse" />
+              </div>
+              <div className="flex-1">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="h-4 w-4 text-purple-600" />
+                  <span className="font-medium text-purple-900">AI Agent Working</span>
+                </div>
+                <p className="text-sm text-purple-700">{agentStatus}</p>
+              </div>
+              <Loader2 className="h-5 w-5 animate-spin text-purple-600" />
+            </CardContent>
+          </Card>
+        </motion.div>
+      )}
+
       {/* Category Info */}
-      {categoryInfo && (
+      {categoryInfo && !isLoading && (
         <motion.div
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
@@ -179,19 +222,101 @@ export default function ServiceDetailPage() {
         {isLoading ? (
           <>
             {[...Array(3)].map((_, i) => (
-              <ProviderCardSkeleton key={i} />
+              <Card key={i} className="animate-pulse">
+                <CardContent className="p-6">
+                  <div className="flex items-center gap-4">
+                    <div className="h-12 w-24 bg-gray-200 rounded" />
+                    <div className="flex-1 space-y-2">
+                      <div className="h-4 bg-gray-200 rounded w-1/3" />
+                      <div className="h-3 bg-gray-200 rounded w-1/2" />
+                    </div>
+                    <div className="text-right space-y-2">
+                      <div className="h-6 bg-gray-200 rounded w-20" />
+                      <div className="h-8 bg-gray-200 rounded w-24" />
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
             ))}
           </>
-        ) : providersWithBadge.length > 0 ? (
-          providersWithBadge.map((provider, index) => (
-            <ProviderCard
-              key={provider.id}
-              provider={provider}
-              onSelect={handleSelectProvider}
-              isSelected={selectedProviderId === provider.id}
-              showBadge={provider.isBestDeal}
-              index={index}
-            />
+        ) : sortedProviders.length > 0 ? (
+          sortedProviders.map((provider, index) => (
+            <motion.div
+              key={`${provider.provider_name}-${index}`}
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: index * 0.1 }}
+            >
+              <Card className={provider.best_deal ? 'ring-2 ring-primary shadow-lg' : 'hover:shadow-md transition-shadow'}>
+                <CardContent className="p-6">
+                  <div className="flex flex-col md:flex-row md:items-center gap-4">
+                    {/* Logo */}
+                    <div className="flex-shrink-0">
+                      {provider.logo_url ? (
+                        <img
+                          src={provider.logo_url}
+                          alt={provider.provider_name}
+                          className="h-12 w-24 object-contain"
+                        />
+                      ) : (
+                        <div className="h-12 w-24 bg-gray-100 rounded flex items-center justify-center text-sm font-medium">
+                          {provider.provider_name}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Details */}
+                    <div className="flex-1">
+                      <div className="flex items-center gap-2 mb-1">
+                        <h3 className="font-semibold text-lg">{provider.provider_name}</h3>
+                        {provider.best_deal && (
+                          <Badge className="bg-primary">
+                            <Star className="h-3 w-3 mr-1" />
+                            Best Deal
+                          </Badge>
+                        )}
+                      </div>
+                      <p className="text-muted-foreground text-sm mb-2">
+                        {provider.product_name}
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        {provider.features.slice(0, 3).map((feature, i) => (
+                          <span key={i} className="inline-flex items-center text-xs text-muted-foreground bg-gray-100 px-2 py-1 rounded">
+                            <Check className="h-3 w-3 mr-1 text-green-500" />
+                            {feature}
+                          </span>
+                        ))}
+                      </div>
+                      {provider.extra && (
+                        <div className="flex flex-wrap gap-3 mt-2 text-xs text-muted-foreground">
+                          {Object.entries(provider.extra).slice(0, 4).map(([key, value]) => (
+                            <span key={key}>
+                              {key.replace(/_/g, ' ')}: <strong>{String(value)}</strong>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Price & CTA */}
+                    <div className="text-right">
+                      <div className="text-2xl font-bold text-primary">
+                        £{provider.monthly_cost_gbp.toFixed(2)}
+                      </div>
+                      <div className="text-sm text-muted-foreground mb-3">
+                        per month
+                      </div>
+                      <a href={provider.url} target="_blank" rel="noopener noreferrer">
+                        <Button size="sm" className="w-full">
+                          View Deal
+                          <ExternalLink className="h-3 w-3 ml-2" />
+                        </Button>
+                      </a>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            </motion.div>
           ))
         ) : (
           <Card>

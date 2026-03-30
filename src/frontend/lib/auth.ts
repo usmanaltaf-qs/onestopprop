@@ -2,7 +2,8 @@ import { AuthOptions } from 'next-auth'
 import CredentialsProvider from 'next-auth/providers/credentials'
 import GoogleProvider from 'next-auth/providers/google'
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
+// Server-side API URL (inside Docker network)
+const API_URL = process.env.INTERNAL_API_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
 
 export const authOptions: AuthOptions = {
   providers: [
@@ -32,13 +33,15 @@ export const authOptions: AuthOptions = {
           const data = await response.json()
 
           if (!response.ok) {
-            throw new Error(data.message || 'Invalid credentials')
+            throw new Error(data.detail || data.message || 'Invalid credentials')
           }
 
+          // Map backend response to NextAuth user format
           return {
-            id: data.userId,
-            email: data.email,
-            name: data.name,
+            id: data.user?.id || data.userId,
+            email: data.user?.email || data.email,
+            name: data.user?.full_name || data.name,
+            accessToken: data.access_token,
           }
         } catch (error) {
           if (error instanceof Error) {
@@ -67,6 +70,7 @@ export const authOptions: AuthOptions = {
         token.userId = user.id
         token.email = user.email
         token.name = user.name
+        token.accessToken = (user as any).accessToken
       }
       return token
     },
@@ -74,7 +78,7 @@ export const authOptions: AuthOptions = {
       if (session.user) {
         session.user.id = token.userId as string
         session.user.email = token.email as string
-        session.user.name = token.name as string
+        session.user.name = token.name as string || ''
       }
       return session
     },
